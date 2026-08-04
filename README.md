@@ -44,6 +44,20 @@ flowchart TB
 - Cloudflare routes requests for your configured public hostname (e.g. `n8n.yourdomain.com`) through the tunnel to the `n8n` container over the internal Docker network.
 - External services (GitHub, Stripe, Telegram, etc.) can reach your n8n webhooks the same way your browser does — through the public domain.
 
+## Requirements
+
+What you need to set up this project, and what it costs:
+
+| Requirement | Cost | Notes |
+|---|---|---|
+| A domain name | ~$2/year (e.g. via [Cloudflare Registrar](https://www.cloudflare.com/products/registrar/) or any registrar) | Needed so Cloudflare can route a public hostname (e.g. `n8n.yourdomain.com`) to your tunnel |
+| [Docker](https://docs.docker.com/get-docker/) + Docker Compose | Free | Runs n8n, Postgres, and cloudflared locally |
+| [Cloudflare](https://www.cloudflare.com/) account | Free | Used for DNS and the Zero Trust Tunnel |
+| Cloudflare Tunnel | Free | No router port forwarding needed |
+| A machine to host the stack (laptop/PC/server) | Already have it | Must stay powered on and connected for n8n to remain reachable |
+
+Everything besides the domain is free — the ~$2 domain is the only unavoidable cost.
+
 ## Prerequisites
 
 - [Docker](https://docs.docker.com/get-docker/) and Docker Compose

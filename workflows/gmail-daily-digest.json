@@ -1,0 +1,274 @@
+{
+  "name": "Gmail Daily Digest to Discord",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7 * * *"
+            }
+          ]
+        }
+      },
+      "id": "trigger-daily",
+      "name": "Daily Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-1600, 400]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "filters": {
+          "q": "=after:{{ $now.minus(1,'day').format('yyyy/MM/dd') }} -in:chats"
+        },
+        "limit": 100
+      },
+      "id": "gmail-account-1",
+      "name": "Gmail - Account 1",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [-1360, 160],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_WITH_ACCOUNT_1_CREDENTIAL_ID",
+          "name": "Gmail account 1 (e.g. you@domain-a.com)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "filters": {
+          "q": "=after:{{ $now.minus(1,'day').format('yyyy/MM/dd') }} -in:chats"
+        },
+        "limit": 100
+      },
+      "id": "gmail-account-2",
+      "name": "Gmail - Account 2",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [-1360, 360],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_WITH_ACCOUNT_2_CREDENTIAL_ID",
+          "name": "Gmail account 2 (e.g. you@domain-b.com)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "acc1-account",
+              "name": "account",
+              "type": "string",
+              "value": "you@domain-a.com"
+            },
+            {
+              "id": "acc1-index",
+              "name": "accountIndex",
+              "type": "number",
+              "value": 0
+            }
+          ]
+        }
+      },
+      "id": "tag-account-1",
+      "name": "Tag Account 1",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [-1160, 160]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "acc2-account",
+              "name": "account",
+              "type": "string",
+              "value": "you@domain-b.com"
+            },
+            {
+              "id": "acc2-index",
+              "name": "accountIndex",
+              "type": "number",
+              "value": 1
+            }
+          ]
+        }
+      },
+      "id": "tag-account-2",
+      "name": "Tag Account 2",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [-1160, 360]
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combinationMode": "multiplex",
+        "options": {}
+      },
+      "id": "merge-accounts",
+      "name": "Merge All Accounts",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [-960, 260]
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "getRows",
+        "dataTableId": "email_rules"
+      },
+      "id": "get-email-rules",
+      "name": "Get Email Rules",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [-1360, 560]
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "getRows",
+        "dataTableId": "email_tags"
+      },
+      "id": "get-email-tags",
+      "name": "Get Email Tags",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [-1360, 700]
+    },
+    {
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "const rules = $(\"Get Email Rules\").all().map(i => i.json);\nconst whitelist = rules.filter(r => r.list_type === 'whitelist').map(r => r.pattern.toLowerCase());\nconst blacklist = rules.filter(r => r.list_type === 'blacklist').map(r => r.pattern.toLowerCase());\n\nfunction matches(sender, pattern) {\n  sender = sender.toLowerCase();\n  if (pattern.startsWith('*@')) return sender.endsWith(pattern.slice(1));\n  return sender === pattern;\n}\n\nconst kept = [];\nfor (const item of $input.all()) {\n  const from = (item.json.From || item.json.from || '').toLowerCase();\n  const senderMatch = /<(.+)>/.exec(from);\n  const sender = senderMatch ? senderMatch[1] : from;\n\n  if (blacklist.some(p => matches(sender, p))) continue;\n  if (whitelist.length > 0 && !whitelist.some(p => matches(sender, p))) continue;\n\n  kept.push(item);\n}\nreturn kept;"
+      },
+      "id": "filter-by-rules",
+      "name": "Filter By Rules",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-760, 260]
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "modelId": {
+          "value": "gpt-4.1-mini"
+        },
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "=You classify and summarize emails. Valid tags: {{ $(\"Get Email Tags\").all().map(t => t.json.tag_name + ' (' + t.json.description + ')').join(', ') }}. Reply ONLY with strict JSON: {\"tag\": \"<one of the valid tags>\", \"summary\": \"<1-2 sentence summary>\"}"
+            },
+            {
+              "role": "user",
+              "content": "=From: {{ $json.From || $json.from }}\nSubject: {{ $json.Subject || $json.subject }}\nBody:\n{{ ($json.textPlain || $json.snippet || '').slice(0, 2000) }}"
+            }
+          ]
+        },
+        "options": {
+          "responseFormat": "json_object"
+        }
+      },
+      "id": "classify-email",
+      "name": "Classify + Summarize (OpenAI)",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1.3,
+      "position": [-560, 260],
+      "credentials": {
+        "openAiApi": {
+          "id": "REPLACE_WITH_OPENAI_CREDENTIAL_ID",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "const tagColors = Object.fromEntries($(\"Get Email Tags\").all().map(t => [t.json.tag_name, t.json.discord_color || '#5865F2']));\n\nconst byTag = {};\nlet total = 0;\nconst accounts = new Set();\n\nfor (const item of $input.all()) {\n  total++;\n  const email = item.json;\n  const ai = JSON.parse(email.message?.content ?? email.content ?? '{}');\n  const tag = ai.tag || 'Uncategorized';\n  accounts.add(email.account);\n\n  const messageId = email.id;\n  const accountIndex = email.accountIndex ?? 0;\n  const link = `https://mail.google.com/mail/u/${accountIndex}/#inbox/${messageId}`;\n\n  (byTag[tag] ??= []).push({\n    subject: email.Subject || email.subject || '(no subject)',\n    summary: ai.summary || '',\n    link,\n  });\n}\n\nreturn [{ json: { total, accountCount: accounts.size, byTag, tagColors } }];"
+      },
+      "id": "aggregate-by-tag",
+      "name": "Aggregate By Tag",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-360, 260]
+    },
+    {
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "const { total, accountCount, byTag } = $input.first().json;\nconst tags = Object.keys(byTag);\n\nconst countsLine = tags.map(t => `${t}: ${byTag[t].length}`).join(', ');\nlet message = `**Daily Email Digest — ${new Date().toISOString().slice(0, 10)}**\\n`;\nmessage += `${total} new email(s) across ${accountCount} account(s) — ${countsLine}\\n`;\n\nconst chunks = [];\nfor (const tag of tags) {\n  let section = `\\n**${tag}**\\n`;\n  for (const e of byTag[tag]) {\n    section += `• [${e.subject}](${e.link}) — ${e.summary}\\n`;\n  }\n\n  if ((message + section).length > 1900) {\n    chunks.push(message);\n    message = section;\n  } else {\n    message += section;\n  }\n}\nchunks.push(message);\n\nreturn chunks.map(content => ({ json: { content } }));"
+      },
+      "id": "build-discord-message",
+      "name": "Build Discord Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-160, 260]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "content": "={{ $json.content }}"
+      },
+      "id": "send-to-discord",
+      "name": "Send Digest to Discord",
+      "type": "n8n-nodes-base.discord",
+      "typeVersion": 2,
+      "position": [40, 260],
+      "credentials": {
+        "discordWebhookApi": {
+          "id": "REPLACE_WITH_DISCORD_WEBHOOK_CREDENTIAL_ID",
+          "name": "Discord webhook"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Daily Trigger": {
+      "main": [
+        [
+          { "node": "Gmail - Account 1", "type": "main", "index": 0 },
+          { "node": "Gmail - Account 2", "type": "main", "index": 0 },
+          { "node": "Get Email Rules", "type": "main", "index": 0 },
+          { "node": "Get Email Tags", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Gmail - Account 1": {
+      "main": [[{ "node": "Tag Account 1", "type": "main", "index": 0 }]]
+    },
+    "Gmail - Account 2": {
+      "main": [[{ "node": "Tag Account 2", "type": "main", "index": 0 }]]
+    },
+    "Tag Account 1": {
+      "main": [[{ "node": "Merge All Accounts", "type": "main", "index": 0 }]]
+    },
+    "Tag Account 2": {
+      "main": [[{ "node": "Merge All Accounts", "type": "main", "index": 1 }]]
+    },
+    "Merge All Accounts": {
+      "main": [[{ "node": "Filter By Rules", "type": "main", "index": 0 }]]
+    },
+    "Filter By Rules": {
+      "main": [[{ "node": "Classify + Summarize (OpenAI)", "type": "main", "index": 0 }]]
+    },
+    "Classify + Summarize (OpenAI)": {
+      "main": [[{ "node": "Aggregate By Tag", "type": "main", "index": 0 }]]
+    },
+    "Aggregate By Tag": {
+      "main": [[{ "node": "Build Discord Message", "type": "main", "index": 0 }]]
+    },
+    "Build Discord Message": {
+      "main": [[{ "node": "Send Digest to Discord", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
